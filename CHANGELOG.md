@@ -5,6 +5,16 @@ All notable changes to Cobalt Papers Please are recorded here. Format follows
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-04
+
+### Fixed
+- Compiles again on Facepunch's December 2026 update. That build removed the Unity navmesh
+  for good (`-useOldNavmesh` and the `ai.useUnityNavmesh` convar are gone; RustNav is the only
+  navmesh), and the plugin still read the convar to choose between the two, so it failed to
+  load with `'AI' does not contain a definition for 'useUnityNavmesh'`. The Unity-mesh
+  branches are removed; every navmesh query goes to RustNav, as it already did on a stock
+  server since 1.4.2. No config, lang or data-file changes.
+
 ## [1.4.5] - 2026-10-13
 
 ### Fixed

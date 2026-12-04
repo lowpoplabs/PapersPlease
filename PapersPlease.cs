@@ -10,7 +10,7 @@ using UnityEngine.AI;
 
 namespace Oxide.Plugins
 {
-    [Info("Cobalt Papers Please", "LowPopLabs", "1.4.5")]
+    [Info("Cobalt Papers Please", "LowPopLabs", "1.4.6")]
     [Description("Cobalt runs checkpoints and keeps a reputation on every player. Milestone 6: Outpost curfew (night safe-zone shrink, Suspects hostile at the wall gates) and the tier-5 Green Zone dressing.")]
     public class PapersPlease : RustPlugin
     {
@@ -1755,13 +1755,12 @@ namespace Oxide.Plugins
         }
 
         // ---- Navmesh shim (Facepunch's Livestock update, 2026-10-01) ----
-        // RustNav (Facepunch's own Recast mesh) is the default on this build and the Unity navmesh
-        // is no longer baked (-useOldNavmesh restores it), so every UnityEngine.AI.NavMesh.* static
-        // call answers nothing map-wide. RustNavMeshHelpers dispatches to whichever mesh the server
-        // booted with, so every static query goes through here. Agent-typed queries (the Animal and
-        // Humanoid bakes) are a Unity concept: RustNav is one untyped surface, so the typed overload
-        // drops the filter there. allowNpcDoors=false keeps closed doors solid.
-        private static bool UnityNavmesh => ConVar.AI.useUnityNavmesh;
+        // RustNav (Facepunch's own Recast mesh) is the only navmesh since the December 2026 update:
+        // -useOldNavmesh and ConVar.AI.useUnityNavmesh are gone and the Unity navmesh is never baked,
+        // so every UnityEngine.AI.NavMesh.* static call answers nothing map-wide. Every static query
+        // goes through RustNavMeshHelpers here. Agent-typed queries (the Animal and Humanoid bakes)
+        // were a Unity concept: RustNav is one untyped surface, so the typed overload drops the
+        // filter. allowNpcDoors=false keeps closed doors solid.
 
         private static bool NavSample(Vector3 pos, out NavMeshHit hit, float maxDistance)
         {
@@ -1770,45 +1769,25 @@ namespace Oxide.Plugins
 
         private static bool NavSampleTyped(Vector3 pos, out NavMeshHit hit, float maxDistance, NavMeshQueryFilter filter)
         {
-            if (UnityNavmesh) return NavMesh.SamplePosition(pos, out hit, maxDistance, filter);
             return NavSample(pos, out hit, maxDistance);
         }
 
-        // "unity" or "rustnav", with a note while RustNav is still building in the background.
+        // "rustnav", with a note while it is still building in the background.
         private static string NavMeshName
         {
             get
             {
-                if (UnityNavmesh) return "unity";
                 var nav = Rust.Ai.Gen2.Nav.RustNavigation.Instance;
                 return nav != null && nav.IsDefaultNavmeshBuilt() ? "rustnav" : "rustnav (not built)";
             }
         }
 
-        // agentTypeID of the Unity navmesh surface that answers at a given spot ('Animal' off-monument,
-        // the Humanoid bake inside monuments), probed per spawn because gates sit at monument edges
-        // where either may answer. Under RustNav there is no agent type (int.MinValue) and the surface
-        // name only says whether the one mesh answers there.
+        // RustNav has no agent types (the Unity 'Animal'/'Humanoid' bakes are gone), so this always
+        // returns int.MinValue; the surface name says whether the one mesh answers at the spot.
         public static int AgentTypeAt(Vector3 near, out string surfaceName)
         {
-            surfaceName = "none";
-            if (!UnityNavmesh)
-            {
-                NavMeshHit rh;
-                if (NavSample(near, out rh, 6f)) surfaceName = "rustnav";
-                return int.MinValue;
-            }
-            for (var i = 0; i < NavMesh.GetSettingsCount(); i++)
-            {
-                var s = NavMesh.GetSettingsByIndex(i);
-                var filter = new NavMeshQueryFilter { agentTypeID = s.agentTypeID, areaMask = NavMesh.AllAreas };
-                NavMeshHit hit;
-                if (NavMesh.SamplePosition(near, out hit, 6f, filter))
-                {
-                    surfaceName = NavMesh.GetSettingsNameFromID(s.agentTypeID);
-                    return s.agentTypeID;
-                }
-            }
+            NavMeshHit rh;
+            surfaceName = NavSample(near, out rh, 6f) ? "rustnav" : "none";
             return int.MinValue;
         }
 
@@ -1847,8 +1826,8 @@ namespace Oxide.Plugins
                 thinkRate = 0.25f;
                 Navigator = GetComponent<BaseNavigator>();
                 // Since the Livestock update NPCPlayer.NavAgent is the prefab's RustNavMeshAgent, which
-                // binds itself to the Recast mesh when the navigator enables it. The raw Unity agent is
-                // driven only under -useOldNavmesh; enabled with no Unity mesh it only logs errors.
+                // binds itself to the Recast mesh when the navigator enables it. The raw Unity agent on
+                // the prefab stays disabled: with no Unity mesh it only logs errors.
                 _agent = GetComponent<NavMeshAgent>();
                 if (_npc == null || Navigator == null || _npc.NavAgent == null)
                 {
@@ -1874,7 +1853,6 @@ namespace Oxide.Plugins
                 NavMeshHit snap;
                 if (NavSample(_npc.transform.position, out snap, 6f))
                     _npc.transform.position = snap.position;
-                if (_agent != null && UnityNavmesh) _agent.enabled = true;
                 Navigator.SetNavMeshEnabled(true);
                 Navigator.PlaceOnNavMesh(0f);
                 _lastMoveTick = UnityEngine.Time.realtimeSinceStartup;
